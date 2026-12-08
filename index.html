@@ -1659,20 +1659,34 @@
         });
       }
 
-      rows.sort((left, right) => {
-        if (left.missingSla !== right.missingSla) {
-          return left.missingSla ? 1 : -1;
+      // Tri : 1) catégorie de priorité, 2) jour (du plus ancien au plus récent),
+      // 3) transporteur à l'intérieur de chaque jour (vides en dernier), 4) heure.
+      // Catégories : 1 hors SLA (rouge) / 2 SLA orange / 3 SLA blanc /
+      //              4 sans SLA orange / 5 sans SLA pêche.
+      const sortNow = Date.now();
+      const sortTodayStart = getTodayStart();
+      const getSortRank = (item) => {
+        const colorClass = getMisAJourColorClass(item, sortNow, sortTodayStart);
+        if (!item.missingSla) {
+          if (colorClass === "past-white-date") return 1;
+          if (colorClass === "past-date") return 2;
+          return 3;
         }
+        return colorClass === "past-date" ? 4 : 5;
+      };
+      rows.forEach((item) => { item.sortRank = getSortRank(item); });
 
-        if (!left.missingSla) {
-          return left.finalTimestamp - right.finalTimestamp;
-        }
+      rows.sort((left, right) => {
+        if (left.sortRank !== right.sortRank) return left.sortRank - right.sortRank;
 
         const dayComparison =
           getCalendarDayTimestamp(left.finalTimestamp) -
           getCalendarDayTimestamp(right.finalTimestamp);
         if (dayComparison !== 0) return dayComparison;
 
+        if ((left.carrier === "") !== (right.carrier === "")) {
+          return left.carrier === "" ? 1 : -1;
+        }
         const carrierComparison = left.carrier.localeCompare(right.carrier, "fr", {
           sensitivity: "base",
           numeric: true
