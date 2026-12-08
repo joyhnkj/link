@@ -1041,6 +1041,12 @@
         if (word === "ADMFR") return "ADM FR";
         if (word === "ADMEN") return "ADM EN";
         if (word === "CHANGEEMAIL") return "CHANGE EMAIL";
+        // Fichiers "all-emails-new-open-view..." et "adm-supervision-all-emails-..."
+        // -> groupe "Tout email traitables" (sauf "Change email", traité plus haut)
+        if (word === "ALLEMAIL" || word === "ALLEMAILS") return "Tout email traitables";
+        if ((word === "EMAIL" || word === "EMAILS") && (words[index - 1] || "") !== "CHANGE") {
+          return "Tout email traitables";
+        }
         if (singleWordGroups.has(word)) return word;
       }
 
