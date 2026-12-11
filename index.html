@@ -996,6 +996,7 @@
       selectedGroup: ALL_GROUPS,
       olderThan30: false,
       isGlobalView: false,
+      isCSPL: false,
       importHeading: "",
       warnings: []
     };
@@ -1572,10 +1573,10 @@
     }
 
     function getExtraColumnValue(item) {
-      return state.isGlobalView ? item.group : item.carrier;
+      return (state.isGlobalView || state.isCSPL) ? item.group : item.carrier;
     }
 
-    function processCsv(text) {
+    function processCsv(text, { isCSPL = false } = {}) {
       const delimiter = detectDelimiter(text);
       const allRows = parseCsv(text, delimiter);
       const headerInfo = locateHeaderRow(allRows);
@@ -1690,14 +1691,17 @@
           getCalendarDayTimestamp(right.finalTimestamp);
         if (dayComparison !== 0) return dayComparison;
 
-        if ((left.carrier === "") !== (right.carrier === "")) {
-          return left.carrier === "" ? 1 : -1;
+        // Tri documenté : priorité -> jour -> transporteur (ignoré pour CSPL) -> heure -> ID.
+        if (!isCSPL) {
+          if ((left.carrier === "") !== (right.carrier === "")) {
+            return left.carrier === "" ? 1 : -1;
+          }
+          const carrierComparison = left.carrier.localeCompare(right.carrier, "fr", {
+            sensitivity: "base",
+            numeric: true
+          });
+          if (carrierComparison !== 0) return carrierComparison;
         }
-        const carrierComparison = left.carrier.localeCompare(right.carrier, "fr", {
-          sensitivity: "base",
-          numeric: true
-        });
-        if (carrierComparison !== 0) return carrierComparison;
 
         const timeComparison = left.finalTimestamp - right.finalTimestamp;
         if (timeComparison !== 0) return timeComparison;
@@ -1946,7 +1950,7 @@
       elements.dateColumnHeader.textContent = state.olderThan30
         ? "Création"
         : "Mis à jour";
-      elements.extraColumnHeader.textContent = state.isGlobalView
+      elements.extraColumnHeader.textContent = (state.isGlobalView || state.isCSPL)
         ? "Groupe"
         : "Carrier - PL BO ONLY";
 
@@ -2022,10 +2026,6 @@
         }
 
         const text = decodeCsvFile(await sourceFile.arrayBuffer());
-        const result = processCsv(text);
-        if (result.rows.length === 0) {
-          throw new Error("Le fichier ne contient aucune ligne de ticket exploitable.");
-        }
 
         const uploadedGroup = findKnownGroupInFilename(file.name);
         const sourceGroup = sourceFile === file
@@ -2033,9 +2033,21 @@
           : findKnownGroupInFilename(sourceFile.name);
         const globalGroup = getGlobalViewGroupName(file.name) ||
           getGlobalViewGroupName(sourceFile.name);
-        state.group = globalGroup || uploadedGroup || sourceGroup ||
+        const detectedGroup = globalGroup || uploadedGroup || sourceGroup ||
           getGroupFromFilename(sourceFile.name);
+        // CSPL : nom de fichier de type "cspl-open-and-new-view-..." ou groupe détecté "CSPL".
+        const isCSPL = detectedGroup === "CSPL" ||
+          /(^|[^a-z])cspl([^a-z]|$)/i.test(file.name) ||
+          /(^|[^a-z])cspl([^a-z]|$)/i.test(sourceFile.name);
+
+        const result = processCsv(text, { isCSPL });
+        if (result.rows.length === 0) {
+          throw new Error("Le fichier ne contient aucune ligne de ticket exploitable.");
+        }
+
+        state.group = detectedGroup;
         state.isGlobalView = Boolean(globalGroup);
+        state.isCSPL = isCSPL;
         state.allRows = result.rows;
         state.rows = result.rows.slice();
         state.selectedGroup = ALL_GROUPS;
@@ -2081,6 +2093,7 @@
 
     function shouldIncludeCarrierInCopy() {
       if (state.isGlobalView) return state.olderThan30;
+      if (state.isCSPL) return false;
       return state.rows.some((item) => cleanCell(item.carrier) !== "");
     }
 
